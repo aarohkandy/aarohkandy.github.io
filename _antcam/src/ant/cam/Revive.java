@@ -5,6 +5,8 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraManager;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -17,9 +19,23 @@ public class Revive extends BroadcastReceiver {
     static final String EXTRA = "revive";
 
     @Override public void onReceive(Context ctx, Intent intent) {
+        flashlightOff(ctx); // every boot and every 15 minutes, whether or not the server (and its watchdog) is running
         if (Server.up) return; // already serving
         Log.w(Server.TAG, "server isn't running (" + intent.getAction() + "); reopening it");
         ctx.startActivity(new Intent(ctx, Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA, true));
+    }
+
+    private static void flashlightOff(Context ctx) {
+        CameraManager mgr = ctx.getSystemService(CameraManager.class);
+        try {
+            for (String c : mgr.getCameraIdList()) {
+                try { mgr.setTorchMode(c, false); }
+                catch (IllegalArgumentException noFlash) { /* this camera has no flash */ }
+                catch (CameraAccessException inUse) { /* Ant cam holds the camera, and its requests keep the flash off */ }
+            }
+        } catch (CameraAccessException e) {
+            Log.e(Server.TAG, "revive couldn't list cameras to switch the flashlight off", e);
+        }
     }
 
     static void schedule(Context ctx) {
