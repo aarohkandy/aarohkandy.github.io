@@ -63,7 +63,7 @@ final class Cam {
     //  1. every request sets the flash off, with auto-exposure that can't use it (configure)
     //  2. flashGuard: if a frame ever reports the flash firing or on, the camera shuts for good (until the app restarts)
     //  3. the torch watchdog below turns the flashlight straight back off whenever anything else turns it on
-    private boolean flashTripped;
+    private volatile boolean flashTripped; // set on the camera thread, read by /status
     private final CameraCaptureSession.CaptureCallback flashGuard = new CameraCaptureSession.CaptureCallback() {
         @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest rq, TotalCaptureResult r) {
             Integer state = r.get(CaptureResult.FLASH_STATE), mode = r.get(CaptureResult.FLASH_MODE);

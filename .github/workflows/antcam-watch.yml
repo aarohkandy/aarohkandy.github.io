@@ -26,7 +26,7 @@ jobs:
           URL: ${{ inputs.url || 'https://samsung-sm-a125u.tailc8f934.ts.net/status' }}
         run: |
           s=""
-          for i in 1 2 3; do s=$(curl -fsS -m 15 "$URL") && break; s=""; sleep 20; done # one blip isn't an outage
+          for i in 1 2 3; do s=$(curl -fsS -m 15 --max-filesize 4096 "$URL") && break; s=""; sleep 20; done # one blip isn't an outage
           echo "status: ${s:-no answer}"
           problem=$(echo "${s:-null}" | jq -r '
             if . == null then "is not answering (phone off, app stopped, or no internet)"
