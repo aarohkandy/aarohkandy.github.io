@@ -5,11 +5,16 @@
   // Aaroh's own tailnet devices reach the same name privately; everyone else through Tailscale's public relay.
   const PHONE = 'https://samsung-sm-a125u.tailc8f934.ts.net';
   const feed = document.querySelector('.feed'), state = document.querySelector('.state'), pic = feed.querySelector('img');
+  const msg = feed.querySelector('.msg');
   const text = new TextDecoder();
   let live = null, retry = 0, shown = '', lastAim = -1e9;
   if (matchMedia('(pointer: coarse)').matches) document.querySelector('.hint').textContent = 'tap to focus';
 
-  const set = s => { feed.dataset.state = s; state.textContent = s === 'idle' ? '' : s; };
+  const set = s => {
+    feed.dataset.state = s;
+    state.textContent = s === 'idle' ? '' : s;
+    msg.textContent = s === 'full' ? 'capacity reached, trying again soon' : 'offline right now';
+  };
 
   // The page reads the MJPEG stream itself instead of handing it to <img src>: browsers don't say when an image
   // stream drops or stalls, and the page has to notice to reconnect (the phone restarting, a Wi-Fi blip).
@@ -26,8 +31,9 @@
         if (live !== ctl) return; // stopped on purpose, or a newer connection replaced this one
         console.warn('ant cam: stream lost:', err?.message ?? err);
         live = null;
-        set('offline');
-        retry = setTimeout(start, 3000);
+        const full = err?.full === true; // the phone already has as many viewers as it serves
+        set(full ? 'full' : 'offline');
+        retry = setTimeout(start, full ? 20000 : 3000);
       })
       .finally(() => clearInterval(watchdog));
   };
@@ -35,6 +41,7 @@
 
   async function read(signal, heardSomething) {
     const res = await fetch(`${PHONE}/video`, { signal, cache: 'no-store' });
+    if (res.status === 503) throw Object.assign(new Error('capacity reached'), { full: true });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const r = res.body.getReader();
     let buf = new Uint8Array(0);

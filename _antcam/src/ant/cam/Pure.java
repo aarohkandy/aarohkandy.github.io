@@ -69,6 +69,30 @@ final class Pure {
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
+    static final int BLOCK = 16;
+
+    static int sigSize(int w, int h) { return (w / BLOCK) * (h / BLOCK); }
+
+    /** The average brightness of each 16x16 block of a frame's Y plane: a cheap picture to judge movement on. */
+    static void signature(byte[] f, int w, int h, int[] out) {
+        int bw = w / BLOCK, bh = h / BLOCK;
+        Arrays.fill(out, 0);
+        for (int y = 0; y < bh * BLOCK; y++) {
+            int row = y * w, o = (y / BLOCK) * bw;
+            for (int x = 0; x < bw * BLOCK; x++) out[o + (x >> 4)] += f[row + x] & 0xFF;
+        }
+        for (int i = 0; i < out.length; i++) out[i] >>= 8; // / (16 * 16)
+    }
+
+    /**
+     * Whether any block's brightness changed by more than t. An ant crossing changes a few blocks a lot; sensor grain
+     * changes every block a little, and averaging 256 pixels per block mostly cancels it.
+     */
+    static boolean moved(int[] a, int[] b, int t) {
+        for (int i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > t) return true;
+        return false;
+    }
+
     // ponytail: brightness target and gain cap set blind; tune against the real nest at night
     static final int DARK = 60;
     static final float MAX_GAIN = 6f;
@@ -139,6 +163,25 @@ final class Pure {
         check(lo >= 45 && hi <= 75, "dark frames brightened toward " + DARK + " (got " + lo + "-" + hi + ")");
         check(hi - lo < 20, "averaging steadies the grain (swing " + (hi - lo) + ", vs 60 if it were only brightened)");
         check((f[ys] & 0xFF) == 128, "colour kept");
+
+        // movement: grain (+-12 per pixel) doesn't count; a 60x15 dark "ant" on a mid-grey frame does
+        int w = 1280, hh = 720;
+        byte[] still = new byte[w * hh], grain = new byte[w * hh], ant = new byte[w * hh];
+        java.util.Random rnd = new java.util.Random(1);
+        for (int i = 0; i < still.length; i++) {
+            still[i] = (byte) 120;
+            grain[i] = (byte) (120 + rnd.nextInt(25) - 12);
+            ant[i] = (byte) 120;
+        }
+        for (int y = 400; y < 415; y++) for (int x = 600; x < 660; x++) ant[y * w + x] = (byte) 20;
+        int[] s0 = new int[sigSize(w, hh)], s1 = new int[s0.length];
+        signature(still, w, hh, s0);
+        signature(still, w, hh, s1);
+        check(!moved(s1, s0, 6), "an unchanged frame isn't movement");
+        signature(grain, w, hh, s1);
+        check(!moved(s1, s0, 6), "grain alone isn't movement");
+        signature(ant, w, hh, s1);
+        check(moved(s1, s0, 6), "an ant crossing is movement");
         System.out.println("Pure: all checks pass");
     }
 

@@ -47,6 +47,10 @@ final class Cam {
     private final float[] gain = {1f};
     private boolean fresh;                           // the next frame is the first since the camera (re)started
     private long lastSent;
+    // ponytail: MOTION (block brightness change, 0-255) set blind; raise it if grain alone keeps triggering sends
+    static final int MOTION = 6, KEEPALIVE_MS = 2000;
+    private final int[] sig = new int[Pure.sigSize(W, H)], shippedSig = new int[sig.length];
+    private long lastShipped;
     private String id;
     private Rect active;
     private boolean running;
@@ -259,9 +263,15 @@ final class Cam {
         } finally {
             img.close();
         }
-        ByteArrayOutputStream jpeg = new ByteArrayOutputStream(64 * 1024);
         Pure.lowLight(nv21, W * H, avg, gain, fresh);
         fresh = false;
+        // Bandwidth: a still nest needn't be re-sent 10 times a second. Send when something moved since the last frame
+        // sent, otherwise only every KEEPALIVE_MS so viewers' connections stay alive (the page gives up after 6 s).
+        Pure.signature(nv21, W, H, sig);
+        if (now - lastShipped < KEEPALIVE_MS && !Pure.moved(sig, shippedSig, MOTION)) return;
+        System.arraycopy(sig, 0, shippedSig, 0, sig.length);
+        lastShipped = now;
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream(64 * 1024);
         new YuvImage(nv21, ImageFormat.NV21, W, H, null).compressToJpeg(new Rect(0, 0, W, H), QUALITY, jpeg);
         Frame f = new Frame(++seq, jpeg.toByteArray());
         synchronized (this) { latest = f; notifyAll(); }
@@ -281,6 +291,7 @@ final class Cam {
         if (session != null) { session.close(); session = null; }
         if (dev != null) { dev.close(); dev = null; }
         if (reader != null) { reader.close(); reader = null; }
+        lastShipped = 0; // the first frame after a restart always goes out
         synchronized (this) { latest = null; }
     }
 }

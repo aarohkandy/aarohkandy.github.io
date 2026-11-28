@@ -103,13 +103,19 @@ public class Server extends Service {
     }
 
     private void video(String head, OutputStream out) throws IOException {
-        if (viewers.incrementAndGet() > MAX_VIEWERS) { viewers.decrementAndGet(); reply(out, "503 Service Unavailable"); return; }
+        // CORS only for the /ants page (and local previews), which reads the stream with fetch so it can tell when
+        // the stream drops. Other sites can still show it as an <img> but not read it; /focus has no CORS at all.
+        String origin = Pure.allowedOrigin(head);
+        String cors = origin == null ? "" : "Access-Control-Allow-Origin: " + origin + "\r\nVary: Origin\r\n";
+        if (viewers.incrementAndGet() > MAX_VIEWERS) { // full: the page needs CORS to read this and say "capacity reached"
+            viewers.decrementAndGet();
+            out.write(("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 20\r\nContent-Length: 0\r\n" + cors + "Connection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            return;
+        }
         cam.watch(1);
         try {
-            // CORS only for the /ants page (and local previews), which reads the stream with fetch so it can tell when
-            // the stream drops. Other sites can still show it as an <img> but not read it; /focus has no CORS at all.
-            String origin = Pure.allowedOrigin(head);
-            String cors = origin == null ? "" : "Access-Control-Allow-Origin: " + origin + "\r\nVary: Origin\r\n";
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
                     + "Cache-Control: no-store\r\n" + cors + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             // the first frame waits for the camera to open; after that, 5 s without a frame means hang up
