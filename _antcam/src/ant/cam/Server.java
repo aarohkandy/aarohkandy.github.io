@@ -32,6 +32,7 @@ public class Server extends Service {
     static final String TAG = "antcam";
     static final int PORT = 8080, MAX_VIEWERS = 6, MAX_CONNECTIONS = 16;
     private static final byte[] CRLF = {'\r', '\n'};
+    private static final byte[] EMPTY_PART = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
 
     private final AtomicInteger viewers = new AtomicInteger(), connections = new AtomicInteger();
     private volatile ServerSocket sock;
@@ -118,13 +119,27 @@ public class Server extends Service {
         try {
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
                     + "Cache-Control: no-store\r\n" + cors + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-            // the first frame waits for the camera to open; after that, 5 s without a frame means hang up
-            for (Cam.Frame f = cam.next(0, 8000); f != null; f = cam.next(f.seq, 5000)) {
-                out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.jpeg.length + "\r\n\r\n")
-                        .getBytes(StandardCharsets.US_ASCII));
-                out.write(f.jpeg);
+            // The first picture waits for the camera to open. After that a still nest sends nothing new, so every 2 s
+            // without a picture an empty part tells the page the stream is alive; if the camera itself has stopped
+            // producing frames, hang up so the page reconnects.
+            Cam.Frame f = cam.next(0, 8000);
+            if (f == null) return;
+            long seq = f.seq;
+            for (;;) {
+                if (f != null) {
+                    out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.jpeg.length + "\r\n\r\n")
+                            .getBytes(StandardCharsets.US_ASCII));
+                    out.write(f.jpeg);
+                } else if (cam.alive()) {
+                    out.write(EMPTY_PART);
+                } else {
+                    return;
+                }
                 out.write(CRLF);
                 out.flush();
+                Cam.Frame n = cam.next(seq, 2000);
+                if (n != null) seq = n.seq;
+                f = n;
             }
         } finally {
             cam.watch(-1);

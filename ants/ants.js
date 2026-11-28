@@ -63,12 +63,13 @@
     if (h < 0) return null;
     const n = /content-length:\s*(\d+)/i.exec(text.decode(b.subarray(0, h)));
     if (!n) throw new Error('a frame without a length');
-    if (Number(n[1]) > 2e6) throw new Error('a frame over 2 MB'); // real frames are ~30 KB; don't buffer a broken one
+    if (Number(n[1]) > 12e6) throw new Error('a frame over 12 MB'); // video ~100 KB, snapshots a few MB; don't buffer a broken one
     const end = h + 4 + Number(n[1]);
     return end <= b.length ? { jpeg: b.slice(h + 4, end), end } : null;
   }
 
   function show(jpeg) {
+    if (!jpeg.length) return; // an empty part: the phone saying it's alive while nothing has moved
     const url = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
     pic.src = url;
     if (shown) URL.revokeObjectURL(shown);
