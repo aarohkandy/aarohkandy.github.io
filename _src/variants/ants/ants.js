@@ -3,7 +3,9 @@
 // open and the tab is visible, so visitors elsewhere on the site cost the phone nothing.
 // With PHONE unset: localhost draws a stand-in colony (demo.js); anywhere else it says offline.
 (() => {
-  const PHONE = ''; // e.g. 'https://ants.example.com'. Must be https, because the site is.
+  // The A12 over Tailscale: reachable only from Aaroh's own devices. The public site needs an https address instead
+  // (an https page can't load from http), so swap this when the phone gets a tunnel.
+  const PHONE = 'http://100.117.160.66:8080';
   const sec = document.getElementById('ants'); if (!sec) return;
   const feed = sec.querySelector('.feed'), state = sec.querySelector('.state'), pic = feed.querySelector('img');
   let demo = null, retry = 0, poll = 0, lastAim = -1e9;
