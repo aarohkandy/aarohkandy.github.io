@@ -31,7 +31,9 @@ public class Revive extends BroadcastReceiver {
             for (String c : mgr.getCameraIdList()) {
                 try { mgr.setTorchMode(c, false); }
                 catch (IllegalArgumentException noFlash) { /* this camera has no flash */ }
-                catch (CameraAccessException inUse) { /* Ant cam holds the camera, and its requests keep the flash off */ }
+                catch (CameraAccessException inUse) { // normally Ant cam, whose requests keep the flash off; worth knowing if not
+                    Log.w(Server.TAG, "camera " + c + " is busy; couldn't force its flashlight off this time", inUse);
+                }
             }
         } catch (CameraAccessException e) {
             Log.e(Server.TAG, "revive couldn't list cameras to switch the flashlight off", e);
