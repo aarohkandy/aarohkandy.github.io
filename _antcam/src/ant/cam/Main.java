@@ -33,6 +33,7 @@ public class Main extends Activity {
 
     private void start() {
         startForegroundService(new Intent(this, Server.class));
+        if (getIntent().getBooleanExtra(Revive.EXTRA, false)) { finish(); return; } // opened by Revive: just start it and go
         text.setText("Ant cam is serving.\n\nOn your Wi-Fi: http://" + wifiAddress() + ":" + Server.PORT + "/video\n\n"
                 + "You can leave this screen. The notification stays up while it runs.");
     }

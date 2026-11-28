@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -21,10 +23,11 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 
-// The phone is the server: a foreground service that keeps the CPU and Wi-Fi awake and answers exactly two requests
+// The phone is the server: a foreground service that keeps the CPU and Wi-Fi awake and answers exactly three requests
 // on PORT. Everything else is a 404, so a tunnel can expose the whole port without exposing anything else.
 //   GET  /video   MJPEG from the back camera; the camera only runs while someone is watching
 //   POST /focus   {"x":..,"y":..} as fractions of the frame from its top left: focus there (once a second, for everyone)
+//   GET  /status  battery, power, temperature and camera state as JSON, for the outside monitor
 public class Server extends Service {
     static final String TAG = "antcam";
     static final int PORT = 8080, MAX_VIEWERS = 6, MAX_CONNECTIONS = 16;
@@ -33,6 +36,7 @@ public class Server extends Service {
     private final AtomicInteger viewers = new AtomicInteger(), connections = new AtomicInteger();
     private volatile ServerSocket sock;
     private Cam cam;
+    static volatile boolean up; // read by Revive: is a server running in this process?
     private PowerManager.WakeLock cpu;
     private WifiManager.WifiLock wifi;
     private long lastFocus = Long.MIN_VALUE / 2;
@@ -52,12 +56,15 @@ public class Server extends Service {
                 .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "antcam:wifi");
         wifi.acquire();
         cam = new Cam(this);
+        up = true;
         new Thread(this::serve, "http").start();
+        Revive.schedule(this);
         return START_STICKY;
     }
 
     @Override public void onDestroy() {
         try { if (sock != null) sock.close(); } catch (IOException e) { Log.w(TAG, "closing the server socket", e); }
+        up = false;
         if (cam != null) cam.shutdown();
         if (cpu != null) cpu.release();
         if (wifi != null) wifi.release();
@@ -88,6 +95,7 @@ public class Server extends Service {
             String method = line[0], path = line.length > 1 ? line[1].split("\\?", 2)[0] : "";
             if (method.equals("GET") && path.equals("/video")) video(head, out);
             else if (method.equals("POST") && path.equals("/focus")) focus(in, head, out);
+            else if (method.equals("GET") && path.equals("/status")) status(out);
             else reply(out, "404 Not Found");
         } catch (IOException e) {
             // a viewer closing the tab mid-stream lands here; there's nothing to clean up beyond the finally blocks
@@ -134,6 +142,21 @@ public class Server extends Service {
         if (tooSoon) { reply(out, "429 Too Many Requests"); return; }
         cam.focus(p[0], p[1]);
         reply(out, "204 No Content");
+    }
+
+    // plugged rather than "charging": with Protect battery the phone stops charging at 85% while still on power
+    private void status(OutputStream out) throws IOException {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)); // the last battery broadcast
+        int level = b == null ? -1 : b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        boolean plugged = b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        double temp = b == null ? -1 : b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -10) / 10.0;
+        byte[] body = ("{\"battery\":" + level + ",\"plugged\":" + plugged + ",\"tempC\":" + temp + ",\"viewers\":" + viewers.get()
+                + ",\"camera\":" + cam.streaming() + ",\"flashTripped\":" + cam.flashTripped()
+                + ",\"phoneUpMin\":" + SystemClock.elapsedRealtime() / 60000 + "}").getBytes(StandardCharsets.UTF_8);
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.length
+                + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.write(body);
+        out.flush();
     }
 
     private static void reply(OutputStream out, String status) throws IOException {

@@ -147,19 +147,24 @@ final class Cam {
 
     /** Stops for good: a last flashlight-off on the way out, since nothing watches it once this returns. */
     void shutdown() {
-        h.post(() -> {
-            mgr.unregisterTorchCallback(torchWatch);
-            try {
-                for (String c : mgr.getCameraIdList()) {
-                    try { mgr.setTorchMode(c, false); } catch (IllegalArgumentException noFlash) { /* this camera has no flash */ }
-                }
-            } catch (CameraAccessException e) {
-                Log.e(Server.TAG, "couldn't make sure the flashlight is off at shutdown", e);
-            }
-            close();
-            thread.quitSafely();
-        });
+        // release the camera first: Android refuses torch changes while a camera is open
+        boolean posted = h.post(() -> { close(); allTorchesOff(); mgr.unregisterTorchCallback(torchWatch); thread.quitSafely(); });
+        if (!posted) allTorchesOff(); // the camera thread is already gone
     }
+
+    private void allTorchesOff() {
+        String[] ids;
+        try { ids = mgr.getCameraIdList(); } catch (CameraAccessException e) { Log.e(Server.TAG, "can't list cameras to switch the flashlight off", e); return; }
+        for (String c : ids) {
+            try { mgr.setTorchMode(c, false); }
+            catch (IllegalArgumentException noFlash) { /* this camera has no flash */ }
+            catch (CameraAccessException e) { Log.e(Server.TAG, "couldn't switch the flashlight off on camera " + c, e); }
+        }
+    }
+
+    /** For /status: whether the camera is running now and whether the flash guard has ever tripped. */
+    synchronized boolean streaming() { return latest != null; }
+    boolean flashTripped() { return flashTripped; }
 
     private void open() {
         if (flashTripped) { Log.e(Server.TAG, "not opening the camera: the flash guard tripped"); return; }

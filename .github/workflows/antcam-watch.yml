@@ -1,0 +1,47 @@
+# Watches the ant cam from outside: every 15 minutes it asks the phone for /status through its public address.
+# Trouble (no answer, off power, hotter than 45 C, or the flash guard tripped) opens an issue that @mentions Aaroh,
+# so GitHub emails him; the issue closes itself once the phone is healthy again. Only /status is fetched, which
+# doesn't wake the camera. GitHub pauses scheduled workflows after 60 days without commits to the repo.
+name: ant cam watch
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      url:
+        description: status URL to check (only change it to test an outage)
+        default: https://samsung-sm-a125u.tailc8f934.ts.net/status
+permissions:
+  issues: write
+concurrency: antcam-watch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask the phone how it's doing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          URL: ${{ inputs.url || 'https://samsung-sm-a125u.tailc8f934.ts.net/status' }}
+        run: |
+          s=""
+          for i in 1 2 3; do s=$(curl -fsS -m 15 "$URL") && break; s=""; sleep 20; done # one blip isn't an outage
+          echo "status: ${s:-no answer}"
+          problem=$(echo "${s:-null}" | jq -r '
+            if . == null then "is not answering (phone off, app stopped, or no internet)"
+            elif .flashTripped then "shut its camera because the flash guard tripped"
+            elif (.plugged | not) then "is off power (battery \(.battery)%)"
+            elif .tempC > 45 then "is running hot (\(.tempC) C)"
+            else "" end')
+          open=$(gh issue list --label antcam --state open --json number --jq '.[0].number // empty')
+          if [ -n "$problem" ]; then
+            echo "problem: the ant cam $problem"
+            if [ -z "$open" ]; then
+              gh label create antcam --color B60205 --description "ant cam monitor" --force > /dev/null
+              gh issue create --label antcam --title "Ant cam $problem" \
+                --body "@aarohkandy the ant cam $problem. Last status: \`${s:-none}\`. Checked $(date -u '+%Y-%m-%d %H:%M UTC'). This issue closes itself when the phone is healthy again."
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "Back to normal: \`$s\`"
+          fi
