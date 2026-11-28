@@ -133,7 +133,8 @@ public class Server extends Service {
     }
 
     private static void reply(OutputStream out, String status) throws IOException {
-        out.write(("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
+        // No CORS headers: the page posts /focus in no-cors mode and never reads the reply.
+        out.write(("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
         out.flush();
     }
