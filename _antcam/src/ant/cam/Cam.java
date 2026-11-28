@@ -21,12 +21,10 @@ import android.util.Log;
 import android.util.Range;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.Collections;
 
-// The back camera as greyscale JPEGs, running only while someone watches. Greyscale because the site shows the feed in
-// grey anyway: the colour planes are never copied, which saves CPU and bytes. A fixed 10 fps lets each exposure run
-// to 1/10 s, which the dim red nest light needs. Everything camera-side runs on one thread (h).
+// The back camera as JPEGs, running only while someone watches. A fixed 10 fps lets each exposure run to 1/10 s,
+// which the dim red nest light needs. Everything camera-side runs on one thread (h).
 final class Cam {
     // ponytail: calibration knobs set blind; tune them against the real nest
     static final int W = 1280, H = 720, FPS = 10, QUALITY = 60;
@@ -40,7 +38,7 @@ final class Cam {
     private final CameraManager mgr;
     private final HandlerThread thread = new HandlerThread("cam");
     private final Handler h;
-    private final byte[] nv21 = new byte[W * H * 3 / 2]; // the chroma half stays at 128, i.e. grey
+    private final byte[] nv21 = new byte[W * H * 3 / 2];
     private String id;
     private Rect active;
     private boolean running;
@@ -55,7 +53,6 @@ final class Cam {
 
     Cam(Context ctx) {
         mgr = ctx.getSystemService(CameraManager.class);
-        Arrays.fill(nv21, W * H, nv21.length, (byte) 128);
         thread.start();
         h = new Handler(thread.getLooper());
     }
@@ -179,10 +176,16 @@ final class Cam {
         Image img = r.acquireLatestImage();
         if (img == null) return;
         try {
-            Image.Plane y = img.getPlanes()[0]; // the Y plane is always one byte per pixel; rows may be padded
-            ByteBuffer b = y.getBuffer();
-            int stride = y.getRowStride();
-            for (int row = 0; row < H; row++) { b.position(row * stride); b.get(nv21, row * W, W); }
+            Image.Plane[] p = img.getPlanes();
+            ByteBuffer y = p[0].getBuffer(), u = p[1].getBuffer(), v = p[2].getBuffer();
+            int ys = p[0].getRowStride(), cs = p[1].getRowStride(), cp = p[1].getPixelStride(); // U and V share strides
+            for (int row = 0; row < H; row++) { y.position(row * ys); y.get(nv21, row * W, W); } // Y: 1 byte/pixel, rows may be padded
+            for (int row = 0, o = W * H; row < H / 2; row++) // NV21 wants V then U, interleaved, at quarter resolution
+                for (int col = 0; col < W / 2; col++, o += 2) {
+                    int i = row * cs + col * cp;
+                    nv21[o] = v.get(i);
+                    nv21[o + 1] = u.get(i);
+                }
         } finally {
             img.close();
         }

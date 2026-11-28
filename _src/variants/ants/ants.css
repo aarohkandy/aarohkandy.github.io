@@ -1,8 +1,8 @@
-/* ant cam (#ants): the feed sits in a contact-box frame; greyscale so the red nest light matches the site */
+/* ant cam (#ants): the feed sits in a contact-box frame */
 body:has(#ants:target) a[href="#ants"]{color:var(--ink)}
 .feed{position:relative;aspect-ratio:16/9;border:1px solid #393939;border-radius:14px;overflow:hidden;background:#0e0e0e}
 .feed[data-state=live]{cursor:crosshair}
-.feed img,.feed canvas{display:block;width:100%;height:100%;object-fit:cover;filter:grayscale(1)}
+.feed img,.feed canvas{display:block;width:100%;height:100%;object-fit:cover}
 .feed:not([data-state=live]) img{visibility:hidden}
 .msg{position:absolute;inset:0;display:none;place-items:center;margin:0;color:var(--mute);font-size:17px}
 .feed[data-state=offline] .msg{display:grid}
@@ -16,5 +16,5 @@ body:has(#ants:target) a[href="#ants"]{color:var(--ink)}
 .aim{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border:1px solid rgb(235 235 235/.85);pointer-events:none;animation:aim 1.2s ease-out forwards}
 @keyframes aim{0%{transform:rotate(45deg) scale(1.7);opacity:0}18%{transform:rotate(45deg) scale(1);opacity:1}70%{opacity:1}100%{transform:rotate(45deg);opacity:0}}
 .hunt{animation:hunt .7s ease}
-@keyframes hunt{35%{filter:grayscale(1) blur(3px)}65%{filter:grayscale(1) blur(1px)}}
+@keyframes hunt{35%{filter:blur(3px)}65%{filter:blur(1px)}}
 @media(prefers-reduced-motion:reduce){.feed[data-state=live] + .cap i,.hunt{animation:none}.aim{animation:fade 1.2s forwards}@keyframes fade{0%,70%{transform:rotate(45deg);opacity:1}100%{transform:rotate(45deg);opacity:0}}}
