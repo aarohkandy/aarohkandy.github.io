@@ -1,8 +1,15 @@
-/* ant cam (#ants): the feed sits in a contact-box frame */
-body:has(#ants:target) a[href="#ants"]{color:var(--ink)}
+/* /ants: a page of its own (no nav, no contact line) in the site's look: same black, greys, serif and wave background */
+:root{--bg:#0b0b0b;--ink:#ebebeb;--mute:#848484;--dim:#494949;color-scheme:dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:18px/1.5 Charter,"Iowan Old Style","Palatino Linotype",Georgia,serif}
+canvas#bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+/* as wide as the screen allows while the whole column still fits the window's height */
+.cam{position:relative;z-index:1;width:min(92vw,calc((100vh - 200px) * 16 / 9));padding:24px 0;text-align:center}
+.head{font-size:clamp(26px,2.85vw,44px);line-height:1.14;font-weight:400;letter-spacing:-.01em;margin:0 0 1.1rem}
 .feed{position:relative;aspect-ratio:16/9;border:1px solid #393939;border-radius:14px;overflow:hidden;background:#0e0e0e}
 .feed[data-state=live]{cursor:crosshair}
-.feed img,.feed canvas{display:block;width:100%;height:100%;object-fit:cover}
+.feed img{display:block;width:100%;height:100%;object-fit:cover}
 .feed:not([data-state=live]) img{visibility:hidden}
 .msg{position:absolute;inset:0;display:none;place-items:center;margin:0;color:var(--mute);font-size:17px}
 .feed[data-state=offline] .msg{display:grid}
@@ -12,12 +19,7 @@ body:has(#ants:target) a[href="#ants"]{color:var(--ink)}
 .feed:not([data-state=live]) + .cap .hint{visibility:hidden}
 @keyframes beat{50%{opacity:.3}}
 .note{margin:.4rem 0 0;font-size:15px;color:var(--mute)}
-/* desktop: the feed takes most of the screen, centred in the space left of the nav and as tall as the window allows */
-@media(min-width:1024px) and (min-height:621px){#ants{left:calc(50% - 100px);width:min(calc(100vw - 300px),calc((100vh - 230px) * 16 / 9));max-height:none}}
-@media(max-height:620px){.feed,.cap{max-width:min(100%,calc((100dvh - 230px) * 16 / 9));margin-inline:auto}}
 /* where a click asked the camera to focus: a diamond, like the background's */
 .aim{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border:1px solid rgb(235 235 235/.85);pointer-events:none;animation:aim 1.2s ease-out forwards}
 @keyframes aim{0%{transform:rotate(45deg) scale(1.7);opacity:0}18%{transform:rotate(45deg) scale(1);opacity:1}70%{opacity:1}100%{transform:rotate(45deg);opacity:0}}
-.hunt{animation:hunt .7s ease}
-@keyframes hunt{35%{filter:blur(3px)}65%{filter:blur(1px)}}
-@media(prefers-reduced-motion:reduce){.feed[data-state=live] + .cap i,.hunt{animation:none}.aim{animation:fade 1.2s forwards}@keyframes fade{0%,70%{transform:rotate(45deg);opacity:1}100%{transform:rotate(45deg);opacity:0}}}
+@media(prefers-reduced-motion:reduce){.feed[data-state=live] + .cap i{animation:none}.aim{animation:fade 1.2s forwards}@keyframes fade{0%,70%{transform:rotate(45deg);opacity:1}100%{transform:rotate(45deg);opacity:0}}}

@@ -98,8 +98,11 @@ public class Server extends Service {
         if (viewers.incrementAndGet() > MAX_VIEWERS) { viewers.decrementAndGet(); reply(out, "503 Service Unavailable"); return; }
         cam.watch(1);
         try {
+            // CORS: the /ants page reads the stream with fetch so it can tell when the stream drops. The video is public
+            // anyway, so any origin may read it; /focus stays without CORS.
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
-                    + "Cache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    + "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
             // the first frame waits for the camera to open; after that, 5 s without a frame means hang up
             for (Cam.Frame f = cam.next(0, 8000); f != null; f = cam.next(f.seq, 5000)) {
                 out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.jpeg.length + "\r\n\r\n")
