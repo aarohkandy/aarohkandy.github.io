@@ -67,7 +67,8 @@ final class Cam {
     private final CameraCaptureSession.CaptureCallback flashGuard = new CameraCaptureSession.CaptureCallback() {
         @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest rq, TotalCaptureResult r) {
             Integer state = r.get(CaptureResult.FLASH_STATE), mode = r.get(CaptureResult.FLASH_MODE);
-            if ((state != null && state == CameraMetadata.FLASH_STATE_FIRED) || (mode != null && mode != CameraMetadata.FLASH_MODE_OFF)) {
+            boolean lit = state != null && (state == CameraMetadata.FLASH_STATE_FIRED || state == CameraMetadata.FLASH_STATE_PARTIAL);
+            if (lit || (mode != null && mode != CameraMetadata.FLASH_MODE_OFF)) {
                 Log.e(Server.TAG, "flash reported on (state " + state + ", mode " + mode + "): closing the camera for good");
                 flashTripped = true;
                 close();
@@ -75,21 +76,26 @@ final class Cam {
         }
     };
 
+    private final CameraManager.TorchCallback torchWatch = new CameraManager.TorchCallback() {
+        @Override public void onTorchModeChanged(String cameraId, boolean on) { if (on) torchOff(cameraId, 10); }
+    };
+
+    /** Turns the flashlight off; if that fails (say another app holds the camera), tries again every 0.3 s. */
+    private void torchOff(String cameraId, int triesLeft) {
+        try {
+            mgr.setTorchMode(cameraId, false);
+            Log.w(Server.TAG, "something turned the flashlight on; turned it off");
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            Log.e(Server.TAG, "couldn't turn the flashlight off (" + triesLeft + " tries left)", e);
+            if (triesLeft > 0) h.postDelayed(() -> torchOff(cameraId, triesLeft - 1), 300);
+        }
+    }
+
     Cam(Context ctx) {
         mgr = ctx.getSystemService(CameraManager.class);
         thread.start();
         h = new Handler(thread.getLooper());
-        mgr.registerTorchCallback(new CameraManager.TorchCallback() {
-            @Override public void onTorchModeChanged(String cameraId, boolean on) {
-                if (!on) return;
-                try {
-                    mgr.setTorchMode(cameraId, false);
-                    Log.w(Server.TAG, "something turned the flashlight on; turned it off");
-                } catch (CameraAccessException | IllegalArgumentException e) {
-                    Log.e(Server.TAG, "couldn't turn the flashlight off", e);
-                }
-            }
-        }, h);
+        mgr.registerTorchCallback(torchWatch, h);
     }
 
     /** A viewer arrived (+1) or left (-1). The camera opens for the first and closes 30 s after the last. */
@@ -139,7 +145,7 @@ final class Cam {
         });
     }
 
-    void shutdown() { h.post(() -> { close(); thread.quitSafely(); }); }
+    void shutdown() { mgr.unregisterTorchCallback(torchWatch); h.post(() -> { close(); thread.quitSafely(); }); }
 
     private void open() {
         if (flashTripped) { Log.e(Server.TAG, "not opening the camera: the flash guard tripped"); return; }
