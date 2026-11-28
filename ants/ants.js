@@ -4,8 +4,10 @@
   // The A12's public address: TailSocks on the phone runs a Tailscale Funnel from here to the Ant cam app on port 8080.
   // Aaroh's own tailnet devices reach the same name privately; everyone else through Tailscale's public relay.
   const PHONE = 'https://samsung-sm-a125u.tailc8f934.ts.net';
+  const UPSIDE_DOWN = true; // the phone is mounted upside down: show the picture turned 180 degrees (set false if remounted)
   const feed = document.querySelector('.feed'), state = document.querySelector('.state'), pic = feed.querySelector('img');
   const msg = feed.querySelector('.msg');
+  if (UPSIDE_DOWN) feed.classList.add('flip');
   const text = new TextDecoder();
   let live = null, retry = 0, shown = '', lastAim = -1e9;
   if (matchMedia('(pointer: coarse)').matches) document.querySelector('.hint').textContent = 'tap to focus';
@@ -84,7 +86,8 @@
     const r = feed.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     const aim = document.createElement('i'); aim.className = 'aim';
     aim.style.left = x * 100 + '%'; aim.style.top = y * 100 + '%'; feed.append(aim); setTimeout(() => aim.remove(), 1200);
-    fetch(`${PHONE}/focus`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ x: +x.toFixed(3), y: +y.toFixed(3) }) })
+    const [fx, fy] = UPSIDE_DOWN ? [1 - x, 1 - y] : [x, y]; // the camera's own frame is the other way up
+    fetch(`${PHONE}/focus`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ x: +fx.toFixed(3), y: +fy.toFixed(3) }) })
       .catch(err => console.warn('ant cam: focus request failed', err));
   });
 

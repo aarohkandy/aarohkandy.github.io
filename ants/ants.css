@@ -11,6 +11,7 @@ canvas#bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events
 .feed{position:relative;aspect-ratio:16/9;border:1px solid #393939;border-radius:14px;overflow:hidden;background:#0e0e0e}
 .feed[data-state=live]{cursor:crosshair}
 .feed img{display:block;width:100%;height:100%;object-fit:cover}
+.feed.flip img{transform:rotate(180deg)} /* phone mounted upside down; ants.js flips taps to match */
 .feed:not([data-state=live]) img{visibility:hidden}
 .msg{position:absolute;inset:0;display:none;place-items:center;margin:0;padding:0 1rem;color:var(--mute);font-size:17px;text-align:center}
 .feed[data-state=offline] .msg,.feed[data-state=full] .msg{display:grid}
