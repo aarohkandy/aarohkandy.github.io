@@ -1,10 +1,9 @@
 // Ant cam. The phone is the server: MJPEG at PHONE/video, and POST PHONE/focus with {x, y} as fractions of the frame
 // (0,0 = top left) to refocus there. The stream runs only while the page is visible.
 (() => {
-  const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  // The A12 over Tailscale, used only when the page runs on Aaroh's own machine: visitors' browsers must never be sent
-  // at a private address. The public page needs the phone's https tunnel address here instead.
-  const PHONE = LOCAL ? 'http://100.117.160.66:8080' : '';
+  // The A12's public address: TailSocks on the phone runs a Tailscale Funnel from here to the Ant cam app on port 8080.
+  // Aaroh's own tailnet devices reach the same name privately; everyone else through Tailscale's public relay.
+  const PHONE = 'https://samsung-sm-a125u.tailc8f934.ts.net';
   const feed = document.querySelector('.feed'), state = document.querySelector('.state'), pic = feed.querySelector('img');
   const text = new TextDecoder();
   let live = null, retry = 0, shown = '', lastAim = -1e9;
