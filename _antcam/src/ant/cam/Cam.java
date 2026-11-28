@@ -1,0 +1,211 @@
+package ant.cam;
+
+import android.content.Context;
+import android.graphics.ImageFormat;
+import android.graphics.Rect;
+import android.graphics.YuvImage;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CameraMetadata;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.MeteringRectangle;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
+import android.util.Log;
+import android.util.Range;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Collections;
+
+// The back camera as greyscale JPEGs, running only while someone watches. Greyscale because the site shows the feed in
+// grey anyway: the colour planes are never copied, which saves CPU and bytes. A fixed 10 fps lets each exposure run
+// to 1/10 s, which the dim red nest light needs. Everything camera-side runs on one thread (h).
+final class Cam {
+    // ponytail: calibration knobs set blind; tune them against the real nest
+    static final int W = 1280, H = 720, FPS = 10, QUALITY = 60;
+
+    static final class Frame {
+        final long seq;
+        final byte[] jpeg;
+        Frame(long seq, byte[] jpeg) { this.seq = seq; this.jpeg = jpeg; }
+    }
+
+    private final CameraManager mgr;
+    private final HandlerThread thread = new HandlerThread("cam");
+    private final Handler h;
+    private final byte[] nv21 = new byte[W * H * 3 / 2]; // the chroma half stays at 128, i.e. grey
+    private String id;
+    private Rect active;
+    private boolean running;
+    private int watchers;
+    private CameraDevice dev;
+    private CameraCaptureSession session;
+    private ImageReader reader;
+    private CaptureRequest.Builder req;
+    private long seq;
+    private Frame latest; // guarded by this
+    private final Runnable closeIfIdle = () -> { if (watchers == 0) close(); };
+
+    Cam(Context ctx) {
+        mgr = ctx.getSystemService(CameraManager.class);
+        Arrays.fill(nv21, W * H, nv21.length, (byte) 128);
+        thread.start();
+        h = new Handler(thread.getLooper());
+    }
+
+    /** A viewer arrived (+1) or left (-1). The camera opens for the first and closes 30 s after the last. */
+    void watch(int delta) {
+        h.post(() -> {
+            watchers += delta;
+            h.removeCallbacks(closeIfIdle);
+            if (watchers > 0 && !running) open();
+            if (watchers == 0) h.postDelayed(closeIfIdle, 30_000); // a page reload shouldn't restart the camera
+        });
+    }
+
+    /** The first frame newer than {@code after}, or null if none arrives within the timeout. */
+    Frame next(long after, long timeoutMs) {
+        long end = SystemClock.uptimeMillis() + timeoutMs;
+        synchronized (this) {
+            while (latest == null || latest.seq <= after) {
+                long left = end - SystemClock.uptimeMillis();
+                if (left <= 0) return null;
+                try { wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+            }
+            return latest;
+        }
+    }
+
+    /** Focus and meter on a point given as fractions of the frame from its top left. */
+    void focus(float x, float y) {
+        h.post(() -> {
+            if (session == null) return; // nobody is watching, so there's nothing to focus
+            int[] r = Pure.focusRegion(x, y, active.width(), active.height(), W, H);
+            MeteringRectangle[] m = {new MeteringRectangle(active.left + r[0], active.top + r[1], r[2], r[3],
+                    MeteringRectangle.METERING_WEIGHT_MAX)};
+            try {
+                req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
+                session.capture(req.build(), null, h);
+                req.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO);
+                req.set(CaptureRequest.CONTROL_AF_REGIONS, m);
+                req.set(CaptureRequest.CONTROL_AE_REGIONS, m);
+                req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
+                session.setRepeatingRequest(req.build(), null, h);
+                req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START);
+                session.capture(req.build(), null, h);
+                req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
+            } catch (CameraAccessException | IllegalStateException e) {
+                Log.e(Server.TAG, "focus failed", e);
+            }
+        });
+    }
+
+    void shutdown() { h.post(() -> { close(); thread.quitSafely(); }); }
+
+    private void open() {
+        running = true;
+        try {
+            if (id == null) pick();
+            mgr.openCamera(id, new CameraDevice.StateCallback() {
+                @Override public void onOpened(CameraDevice d) {
+                    if (!running) { d.close(); return; } // everyone left while it was opening
+                    dev = d;
+                    configure();
+                }
+                @Override public void onDisconnected(CameraDevice d) { lost(d, "disconnected"); } // e.g. another app took it
+                @Override public void onError(CameraDevice d, int error) { lost(d, "error " + error); }
+            }, h);
+        } catch (CameraAccessException | SecurityException | IllegalStateException | IllegalArgumentException e) {
+            Log.e(Server.TAG, "can't open the camera", e);
+            running = false;
+            retry();
+        }
+    }
+
+    private void pick() throws CameraAccessException {
+        for (String c : mgr.getCameraIdList()) {
+            CameraCharacteristics k = mgr.getCameraCharacteristics(c);
+            Integer facing = k.get(CameraCharacteristics.LENS_FACING);
+            if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                id = c;
+                active = k.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+                return;
+            }
+        }
+        throw new IllegalStateException("no back camera");
+    }
+
+    private void configure() {
+        try {
+            reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2);
+            reader.setOnImageAvailableListener(this::onImage, h);
+            req = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+            req.addTarget(reader.getSurface());
+            req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(FPS, FPS));
+            req.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+            dev.createCaptureSession(Collections.singletonList(reader.getSurface()), new CameraCaptureSession.StateCallback() {
+                @Override public void onConfigured(CameraCaptureSession s) {
+                    if (dev == null) { s.close(); return; } // closed while configuring
+                    session = s;
+                    try {
+                        s.setRepeatingRequest(req.build(), null, h);
+                    } catch (CameraAccessException | IllegalStateException e) {
+                        Log.e(Server.TAG, "can't start frames", e);
+                        close();
+                        retry();
+                    }
+                }
+                @Override public void onConfigureFailed(CameraCaptureSession s) {
+                    Log.e(Server.TAG, "camera session failed");
+                    close();
+                    retry();
+                }
+            }, h);
+        } catch (CameraAccessException | IllegalStateException e) {
+            Log.e(Server.TAG, "can't configure the camera", e);
+            close();
+            retry();
+        }
+    }
+
+    private void onImage(ImageReader r) {
+        Image img = r.acquireLatestImage();
+        if (img == null) return;
+        try {
+            Image.Plane y = img.getPlanes()[0]; // the Y plane is always one byte per pixel; rows may be padded
+            ByteBuffer b = y.getBuffer();
+            int stride = y.getRowStride();
+            for (int row = 0; row < H; row++) { b.position(row * stride); b.get(nv21, row * W, W); }
+        } finally {
+            img.close();
+        }
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream(64 * 1024);
+        new YuvImage(nv21, ImageFormat.NV21, W, H, null).compressToJpeg(new Rect(0, 0, W, H), QUALITY, jpeg);
+        Frame f = new Frame(++seq, jpeg.toByteArray());
+        synchronized (this) { latest = f; notifyAll(); }
+    }
+
+    private void lost(CameraDevice d, String why) {
+        Log.e(Server.TAG, "camera " + why);
+        close();
+        d.close();
+        retry();
+    }
+
+    private void retry() { h.postDelayed(() -> { if (watchers > 0 && !running) open(); }, 3000); }
+
+    private void close() {
+        running = false;
+        if (session != null) { session.close(); session = null; }
+        if (dev != null) { dev.close(); dev = null; }
+        if (reader != null) { reader.close(); reader = null; }
+        synchronized (this) { latest = null; }
+    }
+}
