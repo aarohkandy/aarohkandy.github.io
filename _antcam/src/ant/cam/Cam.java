@@ -145,7 +145,21 @@ final class Cam {
         });
     }
 
-    void shutdown() { mgr.unregisterTorchCallback(torchWatch); h.post(() -> { close(); thread.quitSafely(); }); }
+    /** Stops for good: a last flashlight-off on the way out, since nothing watches it once this returns. */
+    void shutdown() {
+        h.post(() -> {
+            mgr.unregisterTorchCallback(torchWatch);
+            try {
+                for (String c : mgr.getCameraIdList()) {
+                    try { mgr.setTorchMode(c, false); } catch (IllegalArgumentException noFlash) { /* this camera has no flash */ }
+                }
+            } catch (CameraAccessException e) {
+                Log.e(Server.TAG, "couldn't make sure the flashlight is off at shutdown", e);
+            }
+            close();
+            thread.quitSafely();
+        });
+    }
 
     private void open() {
         if (flashTripped) { Log.e(Server.TAG, "not opening the camera: the flash guard tripped"); return; }
