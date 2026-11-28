@@ -69,6 +69,34 @@ final class Pure {
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
+    // ponytail: brightness target and gain cap set blind; tune against the real nest at night
+    static final int DARK = 60;
+    static final float MAX_GAIN = 6f;
+
+    /**
+     * Low-light help on an NV21 frame, in place. Every frame feeds a running average (avg, 16x scale, ~4 frames long).
+     * When the picture is dark (mean brightness under DARK) the frame is replaced by that average, which cancels sensor
+     * grain (the ants are slow), with its brightness scaled toward DARK, at most MAX_GAIN times. gain[0] carries the
+     * eased scale between frames so the picture doesn't pump. Bright scenes pass through untouched.
+     * first: the camera just (re)started, so forget older frames.
+     */
+    static void lowLight(byte[] f, int ySize, int[] avg, float[] gain, boolean first) {
+        for (int i = 0; i < f.length; i++) {
+            int v = (f[i] & 0xFF) << 4;
+            avg[i] = first ? v : avg[i] + ((v - avg[i]) >> 2);
+        }
+        long sum = 0;
+        int n = 0;
+        for (int i = 0; i < ySize; i += 61, n++) sum += avg[i];
+        int mean = (int) (sum / n) >> 4;
+        float want = mean >= DARK ? 1f : Math.min(MAX_GAIN, (float) DARK / Math.max(mean, 1));
+        gain[0] = first ? want : gain[0] + (want - gain[0]) * 0.15f;
+        if (gain[0] < 1.05f) return; // bright enough: leave the frame alone
+        int g = Math.round(gain[0] * 256);
+        for (int i = 0; i < ySize; i++) f[i] = (byte) Math.min(255, (avg[i] * g) >> 12); // avg is x16, g is x256
+        for (int i = ySize; i < f.length; i++) f[i] = (byte) (avg[i] >> 4);               // colour: averaged only
+    }
+
     public static void main(String[] args) throws IOException {
         check(Arrays.equals(parseFocus("{\"x\":0.716,\"y\":0.641}"), new float[]{0.716f, 0.641f}), "parses what the page sends");
         check(Arrays.equals(parseFocus("{\"x\":0,\"y\":1}"), new float[]{0, 1}), "edges are allowed");
@@ -91,6 +119,26 @@ final class Pure {
         check(Arrays.equals(focusRegion(.5f, .5f, 4608, 3456, 1280, 720), new int[]{2074, 1498, 460, 460}), "centre");
         check(Arrays.equals(focusRegion(0, 0, 4608, 3456, 1280, 720), new int[]{0, 432, 460, 460}), "top left stays in the crop");
         check(Arrays.equals(focusRegion(1, 1, 4608, 3456, 1280, 720), new int[]{4148, 2564, 460, 460}), "bottom right stays in the crop");
+        // lowLight: a bright frame passes through; a dark one whose brightness flickers 10/30 (grain around 20)
+        // comes out near DARK and much steadier, with its colour kept.
+        int ys = 64 * 36;
+        byte[] f = new byte[ys * 3 / 2];
+        int[] avg = new int[f.length];
+        float[] g = {1f};
+        Arrays.fill(f, (byte) 150);
+        byte[] before = f.clone();
+        lowLight(f, ys, avg, g, true);
+        check(Arrays.equals(f, before), "bright frames pass through");
+        int lo = 255, hi = 0;
+        for (int k = 0; k < 60; k++) {
+            Arrays.fill(f, 0, ys, (byte) (k % 2 == 0 ? 10 : 30));
+            Arrays.fill(f, ys, f.length, (byte) 128);
+            lowLight(f, ys, avg, g, k == 0);
+            if (k >= 40) { lo = Math.min(lo, f[0] & 0xFF); hi = Math.max(hi, f[0] & 0xFF); }
+        }
+        check(lo >= 45 && hi <= 75, "dark frames brightened toward " + DARK + " (got " + lo + "-" + hi + ")");
+        check(hi - lo < 20, "averaging steadies the grain (swing " + (hi - lo) + ", vs 60 if it were only brightened)");
+        check((f[ys] & 0xFF) == 128, "colour kept");
         System.out.println("Pure: all checks pass");
     }
 

@@ -23,11 +23,13 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 
-// The back camera as JPEGs, running only while someone watches. A fixed 10 fps lets each exposure run to 1/10 s,
-// which the dim red nest light needs. Everything camera-side runs on one thread (h).
+// The back camera as JPEGs, running only while someone watches. The camera may drop to 5 fps in the dark so each
+// exposure can run to 1/5 s; at most MAX_FPS frames a second are sent. Dark frames get Pure.lowLight (averaging plus
+// brightening). Everything camera-side runs on one thread (h).
 final class Cam {
     // ponytail: calibration knobs set blind; tune them against the real nest
-    static final int W = 1280, H = 720, FPS = 10, QUALITY = 60;
+    static final int W = 1280, H = 720, MAX_FPS = 10, QUALITY = 60;
+    static final Range<Integer> AE_FPS = new Range<>(5, 30); // one of the A12's offered ranges; the low end is what matters
 
     static final class Frame {
         final long seq;
@@ -39,6 +41,10 @@ final class Cam {
     private final HandlerThread thread = new HandlerThread("cam");
     private final Handler h;
     private final byte[] nv21 = new byte[W * H * 3 / 2];
+    private final int[] avg = new int[nv21.length]; // Pure.lowLight's running average
+    private final float[] gain = {1f};
+    private boolean fresh;                           // the next frame is the first since the camera (re)started
+    private long lastSent;
     private String id;
     private Rect active;
     private boolean running;
@@ -145,7 +151,8 @@ final class Cam {
             reader.setOnImageAvailableListener(this::onImage, h);
             req = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
             req.addTarget(reader.getSurface());
-            req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(FPS, FPS));
+            req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, AE_FPS);
+            fresh = true;
             req.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
             dev.createCaptureSession(Collections.singletonList(reader.getSurface()), new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession s) {
@@ -175,6 +182,9 @@ final class Cam {
     private void onImage(ImageReader r) {
         Image img = r.acquireLatestImage();
         if (img == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastSent < 1000 / MAX_FPS - 10) { img.close(); return; } // in good light the camera outruns what we send
+        lastSent = now;
         try {
             Image.Plane[] p = img.getPlanes();
             ByteBuffer y = p[0].getBuffer(), u = p[1].getBuffer(), v = p[2].getBuffer();
@@ -193,6 +203,8 @@ final class Cam {
             img.close();
         }
         ByteArrayOutputStream jpeg = new ByteArrayOutputStream(64 * 1024);
+        Pure.lowLight(nv21, W * H, avg, gain, fresh);
+        fresh = false;
         new YuvImage(nv21, ImageFormat.NV21, W, H, null).compressToJpeg(new Rect(0, 0, W, H), QUALITY, jpeg);
         Frame f = new Frame(++seq, jpeg.toByteArray());
         synchronized (this) { latest = f; notifyAll(); }
