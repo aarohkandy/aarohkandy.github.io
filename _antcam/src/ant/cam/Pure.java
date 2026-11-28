@@ -32,6 +32,14 @@ final class Pure {
         return m.find() ? Integer.parseInt(m.group(1)) : -1;
     }
 
+    /** The request's Origin if it may read /video with fetch (the published /ants page or a local preview), else null. */
+    static String allowedOrigin(String head) {
+        Matcher m = Pattern.compile("(?im)^origin:[ \\t]*(\\S+)[ \\t]*\\r?$").matcher(head);
+        if (!m.find()) return null;
+        String o = m.group(1);
+        return o.matches("https://aarohkandy\\.github\\.io|http://(localhost|127\\.0\\.0\\.1)(:\\d{1,5})?") ? o : null;
+    }
+
     /** {"x":0.42,"y":0.7} to {x, y}; null unless both are there and inside [0, 1]. */
     static float[] parseFocus(String body) {
         Float x = num(body, "x"), y = num(body, "y");
@@ -71,6 +79,11 @@ final class Pure {
         check(contentLength("POST /focus HTTP/1.1\r\ncontent-length: 21\r\nHost: a") == 21, "Content-Length mid-head");
         check(contentLength("POST /focus HTTP/1.1\r\nContent-Length: 21") == 21, "Content-Length on the last line");
         check(contentLength("POST /focus HTTP/1.1\r\nHost: a") == -1, "no Content-Length is -1");
+        check("https://aarohkandy.github.io".equals(allowedOrigin("GET /video HTTP/1.1\r\nOrigin: https://aarohkandy.github.io\r\nHost: a")), "the site may read");
+        check("http://localhost:4200".equals(allowedOrigin("GET /video HTTP/1.1\r\norigin: http://localhost:4200")), "a local preview may read");
+        check(allowedOrigin("GET /video HTTP/1.1\r\nOrigin: https://aarohkandy.github.io.evil.com") == null, "lookalike hosts may not");
+        check(allowedOrigin("GET /video HTTP/1.1\r\nOrigin: https://example.com") == null, "other sites may not");
+        check(allowedOrigin("GET /video HTTP/1.1\r\nHost: a") == null, "no Origin, no CORS");
         check("GET /video HTTP/1.1\r\nHost: a".equals(readHead(in("GET /video HTTP/1.1\r\nHost: a\r\n\r\nrest"))), "reads to the blank line");
         check(readHead(in("GET / HTTP/1.1\r\nHost: a\r\n")) == null, "null if the client stops early");
         check(readHead(in("GET /" + new String(new char[9000]).replace('\0', 'a'))) == null, "null past 8 KB");

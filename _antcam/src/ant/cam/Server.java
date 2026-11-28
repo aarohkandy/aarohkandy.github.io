@@ -86,7 +86,7 @@ public class Server extends Service {
             if (head == null) { reply(out, "400 Bad Request"); return; }
             String[] line = head.split("\r\n", 2)[0].split(" ");
             String method = line[0], path = line.length > 1 ? line[1].split("\\?", 2)[0] : "";
-            if (method.equals("GET") && path.equals("/video")) video(out);
+            if (method.equals("GET") && path.equals("/video")) video(head, out);
             else if (method.equals("POST") && path.equals("/focus")) focus(in, head, out);
             else reply(out, "404 Not Found");
         } catch (IOException e) {
@@ -94,15 +94,16 @@ public class Server extends Service {
         }
     }
 
-    private void video(OutputStream out) throws IOException {
+    private void video(String head, OutputStream out) throws IOException {
         if (viewers.incrementAndGet() > MAX_VIEWERS) { viewers.decrementAndGet(); reply(out, "503 Service Unavailable"); return; }
         cam.watch(1);
         try {
-            // CORS: the /ants page reads the stream with fetch so it can tell when the stream drops. The video is public
-            // anyway, so any origin may read it; /focus stays without CORS.
+            // CORS only for the /ants page (and local previews), which reads the stream with fetch so it can tell when
+            // the stream drops. Other sites can still show it as an <img> but not read it; /focus has no CORS at all.
+            String origin = Pure.allowedOrigin(head);
+            String cors = origin == null ? "" : "Access-Control-Allow-Origin: " + origin + "\r\nVary: Origin\r\n";
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
-                    + "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
-                    .getBytes(StandardCharsets.US_ASCII));
+                    + "Cache-Control: no-store\r\n" + cors + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             // the first frame waits for the camera to open; after that, 5 s without a frame means hang up
             for (Cam.Frame f = cam.next(0, 8000); f != null; f = cam.next(f.seq, 5000)) {
                 out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.jpeg.length + "\r\n\r\n")

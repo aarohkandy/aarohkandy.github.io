@@ -57,6 +57,7 @@
     if (h < 0) return null;
     const n = /content-length:\s*(\d+)/i.exec(text.decode(b.subarray(0, h)));
     if (!n) throw new Error('a frame without a length');
+    if (Number(n[1]) > 2e6) throw new Error('a frame over 2 MB'); // real frames are ~30 KB; don't buffer a broken one
     const end = h + 4 + Number(n[1]);
     return end <= b.length ? { jpeg: b.slice(h + 4, end), end } : null;
   }
