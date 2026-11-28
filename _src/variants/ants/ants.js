@@ -3,13 +3,14 @@
 // open and the tab is visible, so visitors elsewhere on the site cost the phone nothing.
 // With PHONE unset: localhost draws a stand-in colony (demo.js); anywhere else it says offline.
 (() => {
-  // The A12 over Tailscale: reachable only from Aaroh's own devices. The public site needs an https address instead
-  // (an https page can't load from http), so swap this when the phone gets a tunnel.
-  const PHONE = 'http://100.117.160.66:8080';
+  const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  // The A12 over Tailscale, used only when the page runs on Aaroh's own machine: visitors' browsers must never be sent
+  // at a private address. The public site needs the phone's https tunnel address here instead.
+  const PHONE = LOCAL ? 'http://100.117.160.66:8080' : '';
   const sec = document.getElementById('ants'); if (!sec) return;
   const feed = sec.querySelector('.feed'), state = sec.querySelector('.state'), pic = feed.querySelector('img');
   let demo = null, retry = 0, poll = 0, lastAim = -1e9;
-  if (!PHONE && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.antsDemo) {
+  if (!PHONE && LOCAL && window.antsDemo) {
     const c = document.createElement('canvas'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', pic.alt);
     pic.replaceWith(c); demo = antsDemo(c);
   }

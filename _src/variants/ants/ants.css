@@ -11,7 +11,10 @@ body:has(#ants:target) a[href="#ants"]{color:var(--ink)}
 .feed[data-state=live] + .cap i{background:var(--ink);animation:beat 2.4s ease-in-out infinite}
 .feed:not([data-state=live]) + .cap .hint{visibility:hidden}
 @keyframes beat{50%{opacity:.3}}
-@media(max-height:620px){.feed,.cap{max-width:min(100%,calc((100dvh - 190px) * 16 / 9));margin-inline:auto}}
+.note{margin:.4rem 0 0;font-size:15px;color:var(--mute)}
+/* desktop: the feed takes most of the screen, centred in the space left of the nav and as tall as the window allows */
+@media(min-width:1024px) and (min-height:621px){#ants{left:calc(50% - 100px);width:min(calc(100vw - 300px),calc((100vh - 230px) * 16 / 9));max-height:none}}
+@media(max-height:620px){.feed,.cap{max-width:min(100%,calc((100dvh - 230px) * 16 / 9));margin-inline:auto}}
 /* where a click asked the camera to focus: a diamond, like the background's */
 .aim{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border:1px solid rgb(235 235 235/.85);pointer-events:none;animation:aim 1.2s ease-out forwards}
 @keyframes aim{0%{transform:rotate(45deg) scale(1.7);opacity:0}18%{transform:rotate(45deg) scale(1);opacity:1}70%{opacity:1}100%{transform:rotate(45deg);opacity:0}}
