@@ -67,6 +67,7 @@ final class Cam {
     private long lastShipped;
     private String id;
     private Rect active;
+    private float minFocus; // diopters at the lens's nearest (A12: 20, i.e. 5 cm); 0 means it can't focus
     private boolean running;
     private int watchers;
     private CameraDevice dev;
@@ -144,9 +145,36 @@ final class Cam {
     void focus(float x, float y) {
         h.post(() -> {
             if (session == null) return; // nobody is watching, so there's nothing to focus
-            prefs.edit().putFloat("fx", x).putFloat("fy", y).apply(); // kept for the next time the camera opens
+            prefs.edit().putFloat("fx", x).putFloat("fy", y).remove("lens").apply(); // kept for the next time the camera opens
             applyFocus(x, y);
         });
+    }
+
+    /**
+     * Manual focus, for when autofocus can't decide (fog on the glass): d from 0 (far) to 1 (as near as the lens goes),
+     * linear in diopters, so 0.5 is twice the nearest distance. It replaces any tapped point until the next tap.
+     */
+    void lens(float d) {
+        h.post(() -> {
+            prefs.edit().putFloat("lens", d).remove("fx").remove("fy").apply();
+            if (session != null) applyLens(d);
+        });
+    }
+
+    /** The manual lens position for /status, or -1 when autofocus is in charge. */
+    float lens() { return prefs.getFloat("lens", -1); }
+
+    private void applyLens(float d) {
+        try {
+            req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
+            session.capture(req.build(), flashGuard, h);
+            req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
+            req.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF);
+            req.set(CaptureRequest.LENS_FOCUS_DISTANCE, d * minFocus);
+            session.setRepeatingRequest(req.build(), flashGuard, h);
+        } catch (CameraAccessException | IllegalStateException e) {
+            Log.e(Server.TAG, "manual focus failed", e);
+        }
     }
 
     /** Focus and meter on (x, y); camera thread only. */
@@ -219,6 +247,8 @@ final class Cam {
             if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
                 id = c;
                 active = k.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+                Float mf = k.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+                minFocus = mf == null ? 0 : mf;
                 return;
             }
         }
@@ -253,8 +283,9 @@ final class Cam {
                     try {
                         s.setRepeatingRequest(req.build(), flashGuard, h);
                         // back where someone last tapped, rather than wherever autofocus wanders (it likes the background)
-                        float fx = prefs.getFloat("fx", -1), fy = prefs.getFloat("fy", -1);
-                        if (fx >= 0 && fy >= 0) applyFocus(fx, fy);
+                        float fx = prefs.getFloat("fx", -1), fy = prefs.getFloat("fy", -1), lens = lens();
+                        if (lens >= 0) applyLens(lens);
+                        else if (fx >= 0 && fy >= 0) applyFocus(fx, fy);
                         h.postDelayed(snap, 5000); // the first snapshot once focus has settled
                     } catch (CameraAccessException | IllegalStateException e) {
                         Log.e(Server.TAG, "can't start frames", e);

@@ -46,6 +46,9 @@ final class Pure {
         return x == null || y == null ? null : new float[]{x, y};
     }
 
+    /** {"d":0.42} to 0.42, manual focus from 0 (far) to 1 (nearest); null unless it's inside [0, 1]. */
+    static Float parseLens(String body) { return num(body, "d"); }
+
     private static Float num(String body, String key) {
         Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*([0-9]*\\.?[0-9]+)").matcher(body);
         if (!m.find()) return null;
@@ -128,6 +131,8 @@ final class Pure {
         check(parseFocus("{\"x\":-0.5,\"y\":0.5}") == null, "rejects negatives");
         check(parseFocus("{\"x\":0.5}") == null, "needs y");
         check(parseFocus("nonsense") == null, "rejects junk");
+        check(Float.valueOf(0.25f).equals(parseLens("{\"d\":0.25}")), "parses a lens position");
+        check(parseLens("{\"d\":3}") == null && parseLens("{}") == null, "rejects a bad lens position");
         check(contentLength("POST /focus HTTP/1.1\r\ncontent-length: 21\r\nHost: a") == 21, "Content-Length mid-head");
         check(contentLength("POST /focus HTTP/1.1\r\nContent-Length: 21") == 21, "Content-Length on the last line");
         check(contentLength("POST /focus HTTP/1.1\r\nHost: a") == -1, "no Content-Length is -1");

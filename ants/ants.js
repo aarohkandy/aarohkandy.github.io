@@ -88,6 +88,22 @@
       .catch(err => console.warn('ant cam: focus request failed', err));
   });
 
+  // Manual focus for when autofocus can't decide (fog on the glass): the slider moves the lens directly, near to far.
+  // While it's dragged, at most one request is in flight, then the latest position goes.
+  const slider = document.querySelector('.lens input');
+  let lensBusy = false, lensWant = null;
+  const sendLens = () => {
+    if (lensBusy || lensWant === null) return;
+    const d = lensWant; lensWant = null; lensBusy = true;
+    fetch(`${PHONE}/lens`, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ d }) })
+      .catch(err => console.warn('ant cam: manual focus failed', err))
+      .finally(() => setTimeout(() => { lensBusy = false; sendLens(); }, 200));
+  };
+  slider.addEventListener('input', () => { lensWant = +(1 - slider.value / 1000).toFixed(3); sendLens(); }); // 1 = nearest
+  fetch(`${PHONE}/status`, { cache: 'no-store' }) // start the slider where the lens is, if someone set it by hand
+    .then(r => r.json()).then(s => { if (s.lens >= 0) slider.value = Math.round((1 - s.lens) * 1000); })
+    .catch(err => console.warn('ant cam: no status', err));
+
   document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
   start();
 })();
