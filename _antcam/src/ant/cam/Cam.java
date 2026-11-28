@@ -186,6 +186,9 @@ final class Cam {
                     nv21[o] = v.get(i);
                     nv21[o + 1] = u.get(i);
                 }
+        } catch (RuntimeException e) { // a frame laid out unlike Android promises: drop it, don't crash an unattended phone
+            Log.e(Server.TAG, "dropped a malformed frame", e);
+            return;
         } finally {
             img.close();
         }
