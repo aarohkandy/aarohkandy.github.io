@@ -11,6 +11,8 @@ import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.MeteringRectangle;
 import android.media.Image;
 import android.media.ImageReader;
@@ -57,10 +59,37 @@ final class Cam {
     private Frame latest; // guarded by this
     private final Runnable closeIfIdle = () -> { if (watchers == 0) close(); };
 
+    // The flash must never light: at nest distance it can hurt the ants. Three layers:
+    //  1. every request sets the flash off, with auto-exposure that can't use it (configure)
+    //  2. flashGuard: if a frame ever reports the flash firing or on, the camera shuts for good (until the app restarts)
+    //  3. the torch watchdog below turns the flashlight straight back off whenever anything else turns it on
+    private boolean flashTripped;
+    private final CameraCaptureSession.CaptureCallback flashGuard = new CameraCaptureSession.CaptureCallback() {
+        @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest rq, TotalCaptureResult r) {
+            Integer state = r.get(CaptureResult.FLASH_STATE), mode = r.get(CaptureResult.FLASH_MODE);
+            if ((state != null && state == CameraMetadata.FLASH_STATE_FIRED) || (mode != null && mode != CameraMetadata.FLASH_MODE_OFF)) {
+                Log.e(Server.TAG, "flash reported on (state " + state + ", mode " + mode + "): closing the camera for good");
+                flashTripped = true;
+                close();
+            }
+        }
+    };
+
     Cam(Context ctx) {
         mgr = ctx.getSystemService(CameraManager.class);
         thread.start();
         h = new Handler(thread.getLooper());
+        mgr.registerTorchCallback(new CameraManager.TorchCallback() {
+            @Override public void onTorchModeChanged(String cameraId, boolean on) {
+                if (!on) return;
+                try {
+                    mgr.setTorchMode(cameraId, false);
+                    Log.w(Server.TAG, "something turned the flashlight on; turned it off");
+                } catch (CameraAccessException | IllegalArgumentException e) {
+                    Log.e(Server.TAG, "couldn't turn the flashlight off", e);
+                }
+            }
+        }, h);
     }
 
     /** A viewer arrived (+1) or left (-1). The camera opens for the first and closes 30 s after the last. */
@@ -95,14 +124,14 @@ final class Cam {
                     MeteringRectangle.METERING_WEIGHT_MAX)};
             try {
                 req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
-                session.capture(req.build(), null, h);
+                session.capture(req.build(), flashGuard, h);
                 req.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO);
                 req.set(CaptureRequest.CONTROL_AF_REGIONS, m);
                 req.set(CaptureRequest.CONTROL_AE_REGIONS, m);
                 req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
-                session.setRepeatingRequest(req.build(), null, h);
+                session.setRepeatingRequest(req.build(), flashGuard, h);
                 req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START);
-                session.capture(req.build(), null, h);
+                session.capture(req.build(), flashGuard, h);
                 req.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
             } catch (CameraAccessException | IllegalStateException e) {
                 Log.e(Server.TAG, "focus failed", e);
@@ -113,6 +142,7 @@ final class Cam {
     void shutdown() { h.post(() -> { close(); thread.quitSafely(); }); }
 
     private void open() {
+        if (flashTripped) { Log.e(Server.TAG, "not opening the camera: the flash guard tripped"); return; }
         running = true;
         try {
             if (id == null) pick();
@@ -154,12 +184,14 @@ final class Cam {
             req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, AE_FPS);
             fresh = true;
             req.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+            req.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON); // plain auto-exposure: never auto-flash
+            req.set(CaptureRequest.FLASH_MODE, CameraMetadata.FLASH_MODE_OFF);
             dev.createCaptureSession(Collections.singletonList(reader.getSurface()), new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession s) {
                     if (dev == null) { s.close(); return; } // closed while configuring
                     session = s;
                     try {
-                        s.setRepeatingRequest(req.build(), null, h);
+                        s.setRepeatingRequest(req.build(), flashGuard, h);
                     } catch (CameraAccessException | IllegalStateException e) {
                         Log.e(Server.TAG, "can't start frames", e);
                         close();
