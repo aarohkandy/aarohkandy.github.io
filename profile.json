@@ -1,13 +1,14 @@
 {
-  "canonicalUrl": "https://aarohkandy.github.io/",
   "name": "Aaroh Kandhare",
+  "summary": "Senior at Interlake High School in Bellevue, WA. Hardware lead at Moonshot (YC S26).",
+  "canonicalUrl": "https://aarohkandy.github.io/",
   "location": "Bellevue, Washington",
-  "summary": "On the engineering team at a YC S26 startup (Moonshot), founder of Auros, exited Runway AI at 16.",
   "contact": {
     "email": "aarohkandy@gmail.com",
     "phone": "425-623-0392",
     "calendar": "https://cal.com/aaroh-kandhare-vem6pg/talk",
-    "github": "https://github.com/aarohkandy"
+    "github": "https://github.com/aarohkandy",
+    "linkedin": "https://www.linkedin.com/in/aaroh-kandhare-596051235/"
   },
   "projects": [
     {
@@ -66,5 +67,5 @@
       "summary": "On Team 1899 I led 34 students across 3 subteams building a t-shirt cannon. I also built mechanisms for our robot, which qualified for the 2024 World Championship."
     }
   ],
-  "updated": "2026-09-24"
+  "updated": "2026-12-17"
 }

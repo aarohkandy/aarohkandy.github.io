@@ -45,7 +45,32 @@ nav = "\n".join(f'<a href="#{i}">{i}</a>' for i in d["order"])
 secs = "\n\n".join(f'<section id="{i}"><h2 class="head">{e(d["projects"][i]["header"])}</h2>\n'
                    f'<p class="para">{e(d["projects"][i]["paragraph"])}</p></section>' for i in d["order"])
 every = "\n".join(f'<li><a href="#{i}">{e(d["projects"][i]["header"])}</a></li>' for i in d["order"])
-first, second = (html.escape(d["projects"][d["order"][k]]["header"]) for k in (0, 1))
+TITLE = "Aaroh Kandhare · Interlake High School, Bellevue · Hardware lead at Moonshot (YC S26)"
+DESC = ("Aaroh Kandhare, a senior at Interlake High School in Bellevue, WA. Hardware lead at Moonshot (YC S26), "
+        "co-founder of Vaidra Education, and builder of a self-landing rocket at Stanford.")
+SITE_URL = "https://aarohkandy.github.io/"
+LD = {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    "dateModified": "2026-12-17",
+    "mainEntity": {
+        "@type": "Person",
+        "@id": "https://aarohkandy.github.io/#person",
+        "name": "Aaroh Kandhare",
+        "alternateName": ["Aaroh Kandy", "aarohkandy"],
+        "url": "https://aarohkandy.github.io/",
+        "description": "Senior at Interlake High School in Bellevue, WA. Hardware lead at Moonshot (YC S26).",
+        "jobTitle": "Hardware Lead",
+        "worksFor": {"@type": "Organization", "name": "Moonshot", "url": "https://moonshot.computer/"},
+        "affiliation": {"@type": "HighSchool", "name": "Interlake High School", "url": "https://interlakehigh.bsd405.org/",
+                        "sameAs": "https://en.wikipedia.org/wiki/Interlake_High_School"},
+        "homeLocation": {"@type": "Place", "name": "Bellevue, Washington"},
+        "knowsAbout": ["hardware engineering", "robotics", "rocketry"],
+        "sameAs": ["https://github.com/aarohkandy", "https://www.linkedin.com/in/aaroh-kandhare-596051235/"],
+    },
+}
+ld_json = json.dumps(LD, indent=2, ensure_ascii=False).replace("</", "<\\/")
+t, ds, u = (html.escape(x) for x in (TITLE, DESC, SITE_URL))
 
 page = f'''<!doctype html>
 <html lang="en">
@@ -53,8 +78,18 @@ page = f'''<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Aaroh Kandhare</title>
-<meta name="description" content="Aaroh Kandhare. {first}. {second}. Bellevue, Washington.">
+<title>{t}</title>
+<meta name="description" content="{ds}">
+<link rel="canonical" href="{u}">
+<meta property="og:type" content="profile">
+<meta property="og:url" content="{u}">
+<meta property="og:title" content="{t}">
+<meta property="og:description" content="{ds}">
+<link rel="alternate" type="text/plain" href="/llms.txt">
+<link rel="alternate" type="application/json" href="/profile.json">
+<script type="application/ld+json">
+{ld_json}
+</script>
 <link rel="stylesheet" href="{r}site.css">{extra_css}
 </head>
 <body>

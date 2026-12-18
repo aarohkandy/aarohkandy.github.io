@@ -1,15 +1,18 @@
 # Aaroh Kandhare
 
+> Senior at Interlake High School in Bellevue, WA. Hardware lead at Moonshot (YC S26).
+
 Canonical URL: https://aarohkandy.github.io/
 Structured JSON: https://aarohkandy.github.io/profile.json
 Contact: aarohkandy@gmail.com, 425-623-0392
 Calendar: https://cal.com/aaroh-kandhare-vem6pg/talk
 GitHub: https://github.com/aarohkandy
+LinkedIn: https://www.linkedin.com/in/aaroh-kandhare-596051235/
 Location: Bellevue, Washington
 
 ## Summary
 
-On the engineering team at a YC S26 startup (Moonshot), founder of Auros, exited Runway AI at 16.
+Senior at Interlake High School in Bellevue, WA. Hardware lead at Moonshot (YC S26), founder of Auros, exited Runway AI at 16.
 
 ## Projects, most impressive first
 
@@ -25,4 +28,4 @@ On the engineering team at a YC S26 startup (Moonshot), founder of Auros, exited
 - mechanical team @ 250 lb battlebot: Bravado is aiming for BattleBots in 2028. Solo, as Mantis Combat Robotics, I designed and built 1, 5 and 25 lb bots.
 - led frc subteam: On Team 1899 I led 34 students across 3 subteams building a t-shirt cannon. I also built mechanisms for our robot, which qualified for the 2024 World Championship.
 
-Updated 2026-09-24.
+Updated 2026-12-17.
